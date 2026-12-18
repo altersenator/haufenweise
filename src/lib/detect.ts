@@ -15,6 +15,8 @@ export interface Detection {
   /** Anteil des Vierecks, der vom Gegenstand ausgefüllt ist (0 bis 1) */
   fill: number
   issue: Issue
+  /** true, wenn der Umriss ungefähr ein Viereck ist (Schrank, Karton); sonst freie Form (Stuhl, Lampe) */
+  boxy: boolean
 }
 
 export const ISSUE_TEXT: Record<Issue, string> = {
@@ -69,7 +71,7 @@ export function detectQuad(mask: Float32Array, aspect: number): Detection {
     }
   }
   const coverage = count / (n * n)
-  if (coverage < 0.03) return { quad: null, fill: 0, issue: 'nothing' }
+  if (coverage < 0.03) return { quad: null, fill: 0, issue: 'nothing', boxy: false }
 
   // Ecken auf 0 bis 1 umrechnen (Pixelmitte)
   const norm = (p: Pt): Pt => [(p[0] + 0.5) / n, (p[1] + 0.5) / n]
@@ -85,8 +87,16 @@ export function detectQuad(mask: Float32Array, aspect: number): Detection {
   }
   const fill = area > 0 ? Math.min(1, inside / area) : 0
 
-  if (edgeTouch > n * 0.6) return { quad, fill, issue: 'too-close' }
-  if (coverage < 0.06) return { quad, fill, issue: 'too-small' }
+  if (edgeTouch > n * 0.6) return { quad, fill, issue: 'too-close', boxy: fill >= 0.8 }
+  if (coverage < 0.06) return { quad, fill, issue: 'too-small', boxy: fill >= 0.8 }
+
+  // Freie Form: Der Umriss füllt kein Viereck aus (Lücken zwischen Stuhlbeinen, runde Lampe …).
+  // Dann ein gerades Rechteck um den ganzen Umriss legen. Ob man gerade davorsteht, lässt sich an
+  // der Form nicht ablesen; es reicht, dass das Bild ruhig ist.
+  if (fill < 0.8) {
+    const box = boundingRect(mask)
+    return { quad: box, fill, issue: 'none', boxy: false }
+  }
 
   // Steht man gerade davor? Dann sind die Seitenkanten fast senkrecht
   // und gegenüberliegende Kanten ungefähr gleich lang.
@@ -103,12 +113,40 @@ export function detectQuad(mask: Float32Array, aspect: number): Detection {
   const ratioLR = Math.min(left, right) / Math.max(left, right)
 
   if (leftTilt > 12 && rightTilt > 12 && Math.sign(real[3][0] - real[0][0]) === Math.sign(real[2][0] - real[1][0])) {
-    return { quad, fill, issue: 'tilted' }
+    return { quad, fill, issue: 'tilted', boxy: true }
   }
   if (fill < 0.8 || ratioTB < 0.78 || ratioLR < 0.78 || leftTilt > 14 || rightTilt > 14) {
-    return { quad, fill, issue: 'not-frontal' }
+    return { quad, fill, issue: 'not-frontal', boxy: true }
   }
-  return { quad, fill, issue: 'none' }
+  return { quad, fill, issue: 'none', boxy: true }
+}
+
+/**
+ * Gerades Rechteck um den Umriss. Einzelne Ausreißer-Pixel am Rand werden ignoriert
+ * (es zählen nur Zeilen und Spalten mit mindestens zwei Pixeln des Gegenstands).
+ */
+function boundingRect(mask: Float32Array): Quad {
+  const n = MASK_SIZE
+  const rows = new Uint16Array(n)
+  const cols = new Uint16Array(n)
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      if (mask[y * n + x] >= THRESHOLD) {
+        rows[y]++
+        cols[x]++
+      }
+  const first = (a: Uint16Array) => a.findIndex((v) => v >= 2)
+  const last = (a: Uint16Array) => n - 1 - [...a].reverse().findIndex((v) => v >= 2)
+  const x0 = Math.max(0, first(cols)) / n
+  const x1 = (last(cols) + 1) / n
+  const y0 = Math.max(0, first(rows)) / n
+  const y1 = (last(rows) + 1) / n
+  return [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ]
 }
 
 export function polygonArea(q: Pt[]): number {

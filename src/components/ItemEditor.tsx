@@ -379,6 +379,7 @@ export function ItemEditor({ initial, onSave, onCancel }: Props) {
     return (
       <ScanMode
         already={FACE_KEYS.filter((k) => faces[k])}
+        dims={{ w, h, d }}
         onDone={handleScanned}
         onCancel={(reason) => {
           if (reason) setNotice(reason)

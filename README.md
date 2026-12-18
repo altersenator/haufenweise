@@ -26,6 +26,7 @@ Die aktuelle Version läuft unter **https://altersenator.github.io/haufenweise/*
 - `src/poly/carve.ts`: Visual Hull aus den freigestellten Seitenbildern (Anteil pro Zelle statt Punktprobe, damit dünne Teile bleiben), Surface Nets für das Polygonnetz, Zusammenfassen zu Physik-Quadern (Greedy Meshing). Ohne Browser testbar.
 - `src/poly/polyModel.ts`: Texturen mit aufgefüllten Rändern, Projektion der Fotos je nach Flächenrichtung, Zwischenspeicher
 - Vorschau im Editor und in den Details (`PolyPreview`), im Haufen mit zusammengesetzten Collidern
+- Scan-Modus: kleines Fenster oben rechts (`PolyMini`) zeigt nach jedem Foto die aktuelle Form, fehlende Seiten orange; Erkennung unterscheidet kastenförmige Umrisse (Viereck, Frontal-Prüfung) von freien Formen (Rechteck um den Umriss, nur Ruhe-Prüfung)
 
 ## Stand: Etappe 2, den eigenen Haufen bauen
 

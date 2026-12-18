@@ -2,12 +2,15 @@
 // Die App legt live einen Rahmen um die sichtbare Seite und macht automatisch ein Foto,
 // sobald das Bild ruhig ist und man gerade davor steht. Kompass und Neigung verraten,
 // welche Seite man gerade vor sich hat.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { predictMask, preloadModel } from '../lib/backgroundRemoval'
 import { detectQuad, ISSUE_TEXT, quadDistance, smoothQuad, type Issue } from '../lib/detect'
-import { makeScannedDraft, type FaceDraft } from '../lib/faces'
+import { makeScannedDraft, rectifyFace, type FaceDraft } from '../lib/faces'
 import { faceFromHeading, requestOrientationPermission, watchOrientation, type CameraDirection } from '../lib/orientation'
 import { FACE_KEYS, FACE_LABELS, type FaceKey, type Quad } from '../types'
+
+// Kleines 3D-Fenster mit der Form aus den bisherigen Fotos (lädt die 3D-Bibliothek erst bei Bedarf)
+const PolyMini = lazy(() => import('../poly/PolyMini'))
 
 const STEADY_MS = 1100 // so lange muss der Rahmen ruhig stehen
 const STEADY_TOLERANCE = 0.025 // erlaubte Bewegung der Ecken (Anteil der Bildgröße)
@@ -24,11 +27,13 @@ const NEXT_HINT: Record<FaceKey, string> = {
 
 interface Props {
   already: FaceKey[]
+  /** Bereits eingetragene Maße in cm (0, wenn noch leer) */
+  dims?: { w: number; h: number; d: number }
   onDone: (drafts: Partial<Record<FaceKey, FaceDraft>>) => void
   onCancel: (reason?: string) => void
 }
 
-export function ScanMode({ already, onDone, onCancel }: Props) {
+export function ScanMode({ already, dims, onDone, onCancel }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'starting' | 'running' | 'error'>('starting')
@@ -39,6 +44,9 @@ export function ScanMode({ already, onDone, onCancel }: Props) {
   const [flash, setFlash] = useState(false)
   const [busy, setBusy] = useState(false)
   const [captured, setCaptured] = useState<Partial<Record<FaceKey, FaceDraft>>>({})
+  // Entzerrte Seiten für die Formvorschau oben rechts
+  const [previewFaces, setPreviewFaces] = useState<Partial<Record<FaceKey, Blob>>>({})
+  const [previewBusy, setPreviewBusy] = useState(false)
   const [manual, setManual] = useState<FaceKey | null>(null)
   const [hint, setHint] = useState('Richte die Kamera auf die Vorderseite.')
   const [dir, setDir] = useState<CameraDirection | null>(null)
@@ -143,6 +151,12 @@ export function ScanMode({ already, onDone, onCancel }: Props) {
       needsChange.current = corners
       const draft = await makeScannedDraft(frame, corners)
       setCaptured((prev) => ({ ...prev, [face]: draft }))
+      // Form im kleinen Fenster aktualisieren (läuft nebenher, blockiert das Scannen nicht)
+      setPreviewBusy(true)
+      rectifyFace(face, draft, dims ?? { w: 0, h: 0, d: 0 })
+        .then((blob) => setPreviewFaces((prev) => ({ ...prev, [face]: blob })))
+        .catch((err) => console.error(err))
+        .finally(() => setPreviewBusy(false))
       setManual(null)
       setHint(`${FACE_LABELS[face]} erfasst. ${NEXT_HINT[face]}`)
       try {
@@ -257,6 +271,11 @@ export function ScanMode({ already, onDone, onCancel }: Props) {
           </svg>
         )}
         {flash && <div className="scan-flash" />}
+        {status === 'running' && (
+          <Suspense fallback={null}>
+            <PolyMini faces={previewFaces} dims={dims} busy={previewBusy} />
+          </Suspense>
+        )}
         {status === 'starting' && <p className="scan-center">Kamera wird gestartet …</p>}
         {status === 'error' && (
           <div className="scan-center scan-error">
