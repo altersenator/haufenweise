@@ -36,12 +36,6 @@ export function isUsefulSilhouette(s: Silhouette): boolean {
   return clear / s.alpha.length > 0.01
 }
 
-function sample(s: Silhouette, u: number, v: number): boolean {
-  const x = Math.min(s.width - 1, Math.max(0, Math.floor(u * s.width)))
-  const y = Math.min(s.height - 1, Math.max(0, Math.floor(v * s.height)))
-  return s.alpha[y * s.width + x] >= OPAQUE
-}
-
 /**
  * Wo ein Punkt (in Metern, Ursprung in der Mitte) im Bild einer Seite landet.
  * u läuft im Bild nach rechts, v nach unten (0 bis 1). Passt zur Ausrichtung der entzerrten Seiten.
