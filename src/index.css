@@ -1175,3 +1175,24 @@ h4 {
 .poly-stage .body-hint {
   color: #5a6f73;
 }
+
+.heap-clear {
+  margin-left: auto;
+}
+.undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--petrol);
+  color: #fff;
+  font-weight: 600;
+}
+.undo-bar .btn {
+  background: #fff;
+  border-color: #fff;
+  color: #12343b;
+}

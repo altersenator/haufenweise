@@ -15,7 +15,7 @@ import type { DecoKind, DecoPlacement, Hang, Heap, Item, Placement, SceneKind, S
 import { DecoBody } from './DecoBody'
 import { DECO_KINDS, DECOS, decoMeters } from './decos'
 import { halfExtents, rotate90, snapQuaternion, worldHalf, type BodyBox, type Vec3 } from './geometry'
-import { HeapBody, type BodyEntry } from './HeapBody'
+import { alive, HeapBody, type BodyEntry } from './HeapBody'
 import { Rope } from './Rope'
 import { CAMERA_PRESETS, CAMERA_TARGET_BOUNDS, MugshotScene, SCENES, Stage, STAGE, STAGE_CENTER_Z, TurntableScene } from './scenes'
 
@@ -114,6 +114,7 @@ function Rescue({ bodies }: { bodies: React.RefObject<Map<string, BodyEntry>> })
     if (acc.current < 0.25) return
     acc.current = 0
     for (const e of bodies.current.values()) {
+      if (!alive(e.body)) continue
       try {
         const t = e.body.translation()
         if (t.y > -0.3 && Number.isFinite(t.y)) continue
@@ -196,6 +197,9 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   const [dragging, setDragging] = useState<string | null>(null)
   const [pressing, setPressing] = useState(false)
   const [notice, setNotice] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [undoHeap, setUndoHeap] = useState<Heap | null>(null)
+  const undoTimer = useRef<number | undefined>(undefined)
   const [, setRegVersion] = useState(0)
   const [pendingDims, setPendingDims] = useState<[number, number, number] | null>(null)
 
@@ -238,7 +242,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   const snapshot = useCallback((h: Heap): Heap => {
     const read = (id: string) => {
       const e = bodies.current.get(id)
-      if (!e) return null
+      if (!e || !alive(e.body)) return null
       try {
         const t = e.body.translation()
         const r = e.body.rotation()
@@ -294,7 +298,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   const others = useCallback((exclude?: string): BodyBox[] => {
     const out: BodyBox[] = []
     for (const [id, e] of bodies.current) {
-      if (id === exclude) continue
+      if (id === exclude || !alive(e.body)) continue
       const t = e.body.translation()
       const r = e.body.rotation()
       out.push({ center: [t.x, t.y, t.z], half: worldHalf(new Quaternion(r.x, r.y, r.z, r.w), e.half) })
@@ -311,9 +315,9 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   const excludedHandles = (id: string) => {
     const set = new Set<number>()
     const e = bodies.current.get(id)
-    if (e) set.add(e.body.handle)
+    if (e && alive(e.body)) set.add(e.body.handle)
     const seat = seats.current.get(id)
-    if (seat) set.add(seat.handle)
+    if (alive(seat)) set.add(seat.handle)
     return set
   }
 
@@ -391,7 +395,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   /** Neue Drehung setzen und so anheben, dass die Unterseite auf gleicher Höhe bleibt */
   function placeWith(id: string, q: Quaternion) {
     const e = bodies.current.get(id)
-    if (!e) return
+    if (!e || !alive(e.body)) return
     const t = e.body.translation()
     const before = worldHalf(quatOf(id), e.half)
     const after = worldHalf(q, e.half)
@@ -403,12 +407,12 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   }
 
   function turn() {
-    if (!selected || !bodies.current.has(selected)) return
+    if (!selected || !alive(bodies.current.get(selected)?.body)) return
     placeWith(selected, snapQuaternion(rotate90(quatOf(selected), new Vector3(0, 1, 0))))
   }
 
   function tip() {
-    if (!selected || !bodies.current.has(selected)) return
+    if (!selected || !alive(bodies.current.get(selected)?.body)) return
     // Zur Kamera hin kippen: Achse ist die waagerechte Querachse aus Sicht der Kamera
     const right = new Vector3(1, 0, 0)
     if (camera.current) right.setFromMatrixColumn(camera.current.matrixWorld, 0)
@@ -420,7 +424,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
 
   function hookWorld(deco: DecoPlacement, index: number): Vector3 | null {
     const e = bodies.current.get(deco.id)
-    if (!e) return null
+    if (!e || !alive(e.body)) return null
     const [w, h, d] = decoMeters(deco.kind, deco.dims)
     const local = DECOS[deco.kind].hooks(w, h, d)[index]
     if (!local) return null
@@ -431,7 +435,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   function hangSelected() {
     if (!heap || !selected || isDeco(selected)) return
     const item = bodies.current.get(selected)
-    if (!item) return
+    if (!item || !alive(item.body)) return
     const used = new Set((heap.hangs ?? []).map((x) => `${x.decoId}#${x.hook}`))
     const t = item.body.translation()
     let best: { deco: DecoPlacement; hook: number; pos: Vector3; dist: number } | null = null
@@ -470,7 +474,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
   function pushSwing() {
     if (!selected) return
     const seat = seats.current.get(selected)
-    if (!seat) return
+    if (!alive(seat)) return
     const dir = new Vector3(0, 0, 1).applyQuaternion(quatOf(selected))
     const m = seat.mass() * 1.4
     seat.applyImpulse({ x: dir.x * m, y: 0, z: dir.z * m }, true)
@@ -512,6 +516,34 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
     scheduleSave()
   }
 
+  // ---- Alles zurücksetzen ---------------------------------------------------------------
+
+  /** Leert den Haufen komplett: Gegenstände zurück in die Ablage, Deko weg, schlichte Wand */
+  function resetHeap() {
+    if (!heap) return
+    const before = snapshot(heap)
+    const empty: Heap = { id: HEAP_ID, placements: [], decos: [], hangs: [], scene: 'plain', sceneOptions: DEFAULT_OPTIONS, updatedAt: Date.now() }
+    window.clearTimeout(saveTimer.current)
+    setHeap(empty)
+    saveHeap(empty)
+    setSelected(null)
+    setNotice('')
+    setConfirmReset(false)
+    if (scene === 'plain') controls.current?.reset()
+    // Ein paar Sekunden lang lässt sich das Leeren rückgängig machen
+    setUndoHeap(before)
+    window.clearTimeout(undoTimer.current)
+    undoTimer.current = window.setTimeout(() => setUndoHeap(null), 10000)
+  }
+
+  function undoReset() {
+    if (!undoHeap) return
+    setHeap(undoHeap)
+    saveHeap({ ...undoHeap, updatedAt: Date.now() })
+    setUndoHeap(null)
+    window.clearTimeout(undoTimer.current)
+  }
+
   function setOptions(next: Partial<SceneOptions>) {
     if (!heap) return
     setHeap({ ...heap, sceneOptions: { ...options, ...next } })
@@ -530,7 +562,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
     e.stopPropagation()
     setSelected(id)
     setNotice('')
-    if (!bodies.current.get(id) || isLocked(id)) return
+    if (!alive(bodies.current.get(id)?.body) || isLocked(id)) return
     setPressing(true) // Kamera nicht drehen, solange man einen Körper festhält
     ;(e.target as unknown as Element).setPointerCapture?.(e.pointerId)
     drag.current = { id, sx: e.nativeEvent.clientX, sy: e.nativeEvent.clientY, started: false }
@@ -543,7 +575,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
     e.stopPropagation()
     const entry = bodies.current.get(id)
     const api = physics.current
-    if (!entry || !api) return
+    if (!entry || !api || !alive(entry.body)) return
     const { world, rapier } = api
     if (!d.started) {
       if (Math.hypot(e.nativeEvent.clientX - d.sx, e.nativeEvent.clientY - d.sy) < 6) return
@@ -592,7 +624,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
     if (d?.started) {
       const entry = bodies.current.get(d.id)
       const api = physics.current
-      if (entry && api) {
+      if (entry && api && alive(entry.body)) {
         // Wieder fest und ohne Schwung loslassen, damit nichts weggeschleudert wird oder durchrutscht
         const locked = isLocked(d.id)
         entry.body.setBodyType(locked ? api.rapier.RigidBodyType.Fixed : api.rapier.RigidBodyType.Dynamic, true)
@@ -645,7 +677,43 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
           ← Zurück
         </button>
         <h2>Mein Haufen</h2>
+        <button
+          className="btn small danger-ghost heap-clear"
+          onClick={() => setConfirmReset(true)}
+          disabled={!heap || (!heap.placements.length && !(heap.decos ?? []).length && scene === 'plain')}
+        >
+          Haufen leeren
+        </button>
       </div>
+
+      {undoHeap && (
+        <div className="undo-bar" role="status">
+          <span>Der Haufen ist leer.</span>
+          <button className="btn small" onClick={undoReset}>
+            Rückgängig
+          </button>
+        </div>
+      )}
+
+      {confirmReset && (
+        <div className="dialog-backdrop" role="presentation" onClick={() => setConfirmReset(false)}>
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="reset-title" onClick={(e) => e.stopPropagation()}>
+            <h3 id="reset-title">Haufen komplett leeren?</h3>
+            <p>
+              Alle Gegenstände kommen zurück in die Ablage, sie werden nicht gelöscht. Deko-Bausteine und Aufhängungen werden
+              entfernt, und der Hintergrund wird wieder die schlichte Wand.
+            </p>
+            <div className="form-actions">
+              <button className="btn ghost" onClick={() => setConfirmReset(false)} autoFocus>
+                Abbrechen
+              </button>
+              <button className="btn danger" onClick={resetHeap}>
+                Leeren
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="segmented heap-scenes" role="radiogroup" aria-label="Hintergrund">
         {SCENES.map((s) => (
@@ -744,7 +812,7 @@ export default function HeapView({ items, onBack, onOpen }: Props) {
                   const a = bodies.current.get(hang.decoId)
                   const b = bodies.current.get(hang.itemId)
                   const deco = heap.decos?.find((d) => d.id === hang.decoId)
-                  if (!a || !b || !deco) return null
+                  if (!a || !b || !deco || !alive(a.body) || !alive(b.body)) return null
                   const [w, h, d] = decoMeters(deco.kind, deco.dims)
                   const hook = DECOS[deco.kind].hooks(w, h, d)[hang.hook]
                   if (!hook) return null

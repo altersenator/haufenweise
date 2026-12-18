@@ -14,6 +14,20 @@ export interface BodyEntry {
   half: Vec3
 }
 
+/**
+ * Gibt es den Körper in der Physik noch? Nach dem Herausnehmen wird er etwas früher gelöscht,
+ * als er aus unserer Liste verschwindet. Ein Zugriff auf einen gelöschten Körper bringt die
+ * Physik dauerhaft zum Absturz, deshalb vor jedem Zugriff prüfen.
+ */
+export function alive(body: RapierRigidBody | null | undefined): body is RapierRigidBody {
+  if (!body) return false
+  try {
+    return body.isValid()
+  } catch {
+    return false
+  }
+}
+
 type Handler = (id: string, e: ThreeEvent<PointerEvent>) => void
 
 interface Props {

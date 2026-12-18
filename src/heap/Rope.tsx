@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { useRopeJoint, type RapierRigidBody } from '@react-three/rapier'
 import { useEffect, useMemo, type RefObject } from 'react'
 import { BufferAttribute, BufferGeometry, Line, LineBasicMaterial, Quaternion, Vector3 } from 'three'
+import { alive } from './HeapBody'
 import type { Vec3 } from './geometry'
 
 interface Props {
@@ -48,6 +49,7 @@ export function Rope({ a, b, anchorA, anchorB, length }: Props) {
   useFrame(() => {
     const attr = line.geometry.getAttribute('position') as BufferAttribute
     const arr = attr.array as Float32Array
+    if (!alive(a) || !alive(b)) return // Körper wurde gerade entfernt
     try {
       worldPoint(a, anchorA, arr, 0)
       worldPoint(b, anchorB, arr, 3)
