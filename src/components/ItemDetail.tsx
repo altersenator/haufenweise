@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { dims } from '../lib/format'
 import { useObjectUrls } from '../lib/useObjectUrl'
 import { CONDITION_LABELS, FACE_KEYS, FACE_LABELS, type FaceKey, type Item } from '../types'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
+
+const PolyPreview = lazy(() => import('../poly/PolyPreview'))
 import { BodyPreview } from './BodyPreview'
 
 interface Props {
@@ -32,7 +34,13 @@ export function ItemDetail({ item, onBack, onEdit, onDelete }: Props) {
       <p className="dims-line">
         {dims(item.widthCm, item.heightCm, item.depthCm)} <span className="tag">{CONDITION_LABELS[item.condition]}</span>
       </p>
-      <BodyPreview faces={urls} widthCm={item.widthCm} heightCm={item.heightCm} depthCm={item.depthCm} maxPx={200} />
+      {item.shape === 'poly' ? (
+        <Suspense fallback={<div className="poly-stage" style={{ height: 320 }} />}>
+          <PolyPreview faces={blobs} widthCm={item.widthCm} heightCm={item.heightCm} depthCm={item.depthCm} detail={item.polyDetail ?? 20} height={320} />
+        </Suspense>
+      ) : (
+        <BodyPreview faces={urls} widthCm={item.widthCm} heightCm={item.heightCm} depthCm={item.depthCm} maxPx={200} />
+      )}
       <p className="quiet small">Bebilderte Seiten: {shown.join(', ')}</p>
       {item.description && <p className="desc">{item.description}</p>}
       <p className="quiet small">

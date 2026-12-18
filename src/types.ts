@@ -49,7 +49,19 @@ export interface Item {
   isCutout: boolean
   /** Die bebilderten Seiten. Ältere Einträge haben nur image. */
   faces?: Partial<Record<FaceKey, FaceData>>
+  /** Darstellung im 3D-Haufen: Kasten (Standard) oder freie Form aus den Umrissen */
+  shape?: ItemShape
+  /** Freie Form: Anzahl der Würfel entlang der längsten Seite (grob 12, mittel 20, fein 32) */
+  polyDetail?: number
 }
+
+export type ItemShape = 'box' | 'poly'
+
+export const POLY_DETAILS: { value: number; label: string }[] = [
+  { value: 12, label: 'Grob' },
+  { value: 20, label: 'Mittel' },
+  { value: 32, label: 'Fein' },
+]
 
 export type ItemDraft = Omit<Item, 'id' | 'createdAt'>
 

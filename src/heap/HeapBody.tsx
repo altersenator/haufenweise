@@ -4,6 +4,7 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { CuboidCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier'
 import { memo, useCallback, useMemo } from 'react'
 import { Quaternion } from 'three'
+import { itemFaceBlobs, usePolyModel } from '../poly/polyModel'
 import type { Item, Placement } from '../types'
 import { halfExtents, type Vec3 } from './geometry'
 import { useBodyMaterials } from './useBodyMaterials'
@@ -40,6 +41,12 @@ export const HeapBody = memo(function HeapBody({
 }: Props) {
   const half = useMemo(() => halfExtents(item), [item])
   const materials = useBodyMaterials(item)
+  // Freie Form: Polygonnetz und passende Physik-Quader aus den Umrissen
+  const isPoly = item.shape === 'poly'
+  const faceBlobs = useMemo(() => (isPoly ? itemFaceBlobs(item) : null), [isPoly, item])
+  const size = useMemo(() => [half[0] * 2, half[1] * 2, half[2] * 2] as [number, number, number], [half])
+  const { model } = usePolyModel(faceBlobs, size, item.polyDetail ?? 20)
+  const poly = isPoly ? model : null
 
   // Start-Position und -Drehung nur beim ersten Erscheinen setzen, danach bewegt die Physik den Körper
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -66,19 +73,44 @@ export const HeapBody = memo(function HeapBody({
       ccd
     >
       {/* Beim Ziehen durchlässig, damit nichts angeschoben oder umgestoßen wird */}
-      <CuboidCollider args={half} friction={0.9} restitution={0.02} density={250} sensor={dragging} />
-      <mesh
-        castShadow
-        receiveShadow
-        material={materials}
-        onPointerDown={(e) => onDown(item.id, e)}
-        onPointerMove={(e) => onMove(item.id, e)}
-        onPointerUp={(e) => onUp(item.id, e)}
-        onPointerCancel={(e) => onUp(item.id, e)}
-      >
-        <boxGeometry args={[half[0] * 2, half[1] * 2, half[2] * 2]} />
-        {selected && <Edges color={locked ? '#868e96' : '#ff6a13'} lineWidth={3} />}
-      </mesh>
+      {poly ? (
+        poly.boxes.map((b, i) => (
+          <CuboidCollider key={i} args={b.half} position={b.pos} friction={0.9} restitution={0.02} density={250} sensor={dragging} />
+        ))
+      ) : (
+        <CuboidCollider args={half} friction={0.9} restitution={0.02} density={250} sensor={dragging} />
+      )}
+      {poly ? (
+        <mesh
+          castShadow
+          receiveShadow
+          geometry={poly.geometry}
+          material={poly.materials}
+          onPointerDown={(e) => onDown(item.id, e)}
+          onPointerMove={(e) => onMove(item.id, e)}
+          onPointerUp={(e) => onUp(item.id, e)}
+          onPointerCancel={(e) => onUp(item.id, e)}
+        />
+      ) : (
+        <mesh
+          castShadow
+          receiveShadow
+          material={materials}
+          onPointerDown={(e) => onDown(item.id, e)}
+          onPointerMove={(e) => onMove(item.id, e)}
+          onPointerUp={(e) => onUp(item.id, e)}
+          onPointerCancel={(e) => onUp(item.id, e)}
+        >
+          <boxGeometry args={[half[0] * 2, half[1] * 2, half[2] * 2]} />
+        </mesh>
+      )}
+      {selected && (
+        <mesh raycast={() => null}>
+          <boxGeometry args={[half[0] * 2 + 0.01, half[1] * 2 + 0.01, half[2] * 2 + 0.01]} />
+          <meshBasicMaterial visible={false} />
+          <Edges color={locked ? '#868e96' : '#ff6a13'} lineWidth={3} />
+        </mesh>
+      )}
     </RigidBody>
   )
 })

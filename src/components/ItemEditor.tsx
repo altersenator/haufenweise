@@ -1,7 +1,7 @@
 // Der Ablauf zum Erfassen oder Bearbeiten eines Gegenstands:
 // Fotos oder ein Rundum-Video aufnehmen, auf jeder Seite die Ecken markieren,
 // Angaben und Maße eintragen, speichern.
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { loadPhoto, preloadModel } from '../lib/backgroundRemoval'
 import { defaultCorners, draftIsCutout, draftSource, makeFaceDraft, rectifyFace, type FaceDraft } from '../lib/faces'
 import { cm } from '../lib/format'
@@ -9,6 +9,7 @@ import { DEFAULT_CORNERS_CUTOUT, DEFAULT_CORNERS_PHOTO, quadRatio } from '../lib
 import { useObjectUrl, useObjectUrls } from '../lib/useObjectUrl'
 import {
   CONDITION_LABELS,
+  POLY_DETAILS,
   FACE_EDGES,
   FACE_KEYS,
   FACE_LABELS,
@@ -18,6 +19,7 @@ import {
   type FaceKey,
   type Item,
   type ItemDraft,
+  type ItemShape,
 } from '../types'
 import { BodyPreview } from './BodyPreview'
 import { CornerEditor } from './CornerEditor'
@@ -26,6 +28,9 @@ import { prepareScan, ScanMode } from './ScanMode'
 import { VideoAround } from './VideoAround'
 
 type Phase = 'pick' | 'working' | 'video' | 'scan' | 'form'
+
+// Die 3D-Vorschau der freien Form lädt erst, wenn man sie auswählt
+const PolyPreview = lazy(() => import('../poly/PolyPreview'))
 type Faces = Partial<Record<FaceKey, FaceDraft>>
 
 interface Props {
@@ -103,6 +108,8 @@ export function ItemEditor({ initial, onSave, onCancel }: Props) {
   const [depth, setDepth] = useState(initial ? cm(initial.depthCm) : '')
   const [triedSave, setTriedSave] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [shape, setShape] = useState<ItemShape>(initial?.shape ?? 'box')
+  const [polyDetail, setPolyDetail] = useState(initial?.polyDetail ?? 20)
   const [srcSize, setSrcSize] = useState<{ w: number; h: number } | null>(null)
 
   const photoCamera = useRef<HTMLInputElement>(null)
@@ -298,6 +305,8 @@ export function ItemEditor({ initial, onSave, onCancel }: Props) {
         image: out.front!.image,
         isCutout: out.front!.isCutout,
         faces: out,
+        shape,
+        polyDetail,
       })
     } catch (err) {
       console.error(err)
@@ -538,7 +547,44 @@ export function ItemEditor({ initial, onSave, onCancel }: Props) {
       </section>
 
       <h3>So wird der Körper</h3>
-      <BodyPreview faces={rectifiedUrls} widthCm={w} heightCm={h} depthCm={d} />
+      <div className="segmented" role="radiogroup" aria-label="Form">
+        <span className="seg-label">Form</span>
+        <button type="button" role="radio" aria-checked={shape === 'box'} className={shape === 'box' ? 'on' : ''} onClick={() => setShape('box')}>
+          Kasten
+        </button>
+        <button type="button" role="radio" aria-checked={shape === 'poly'} className={shape === 'poly' ? 'on' : ''} onClick={() => setShape('poly')}>
+          Freie Form
+        </button>
+      </div>
+      <p className="quiet small">
+        {shape === 'box'
+          ? 'Kasten passt gut zu Schränken, Kommoden, Kartons und allem, was ungefähr eckig ist.'
+          : 'Freie Form schnitzt die Gestalt aus den Umrissen der freigestellten Fotos, gut für Stühle, Lampen oder Tische. Je mehr Seiten bebildert sind, desto genauer wird sie.'}
+      </p>
+      {shape === 'poly' && (
+        <div className="segmented" role="radiogroup" aria-label="Detailgrad">
+          <span className="seg-label">Details</span>
+          {POLY_DETAILS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={polyDetail === o.value}
+              className={polyDetail === o.value ? 'on' : ''}
+              onClick={() => setPolyDetail(o.value)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {shape === 'box' ? (
+        <BodyPreview faces={rectifiedUrls} widthCm={w} heightCm={h} depthCm={d} />
+      ) : (
+        <Suspense fallback={<div className="poly-stage" style={{ height: 300 }}><p className="body-empty">3D-Vorschau wird geladen …</p></div>}>
+          <PolyPreview faces={rectified} widthCm={w} heightCm={h} depthCm={d} detail={polyDetail} />
+        </Suspense>
+      )}
 
       <label className="field">
         <span>Zustand</span>

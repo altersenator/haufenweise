@@ -1144,3 +1144,34 @@ h4 {
   font-family: Barlow, sans-serif;
   vertical-align: middle;
 }
+
+/* Freie Form */
+.poly-stage {
+  position: relative;
+  background: #eef2f1;
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin: 4px 0 18px;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.poly-stage > div {
+  position: absolute !important;
+  inset: 0;
+}
+.poly-status {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.9);
+  color: #12343b;
+  font-size: 14px;
+  text-align: center;
+}
+.poly-stage .body-hint {
+  color: #5a6f73;
+}
